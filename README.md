@@ -1,4 +1,4 @@
-# Estrno Auth
+# Estrano Auth
 
 A Python licensing service with a REST API, database-backed license management, request authentication, and an optional Discord administration bot.
 
