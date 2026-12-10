@@ -16,6 +16,7 @@ class LoginRequest(BaseModel):
 class RevalidateRequest(BaseModel):
     session_token: str = Field(min_length=16, max_length=4096)
     user_id: str = Field(min_length=1, max_length=64)
+    hwid: str | None = Field(default=None, max_length=256)
 
 
 class AuthResponse(BaseModel):
