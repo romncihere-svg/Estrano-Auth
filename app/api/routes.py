@@ -8,7 +8,15 @@ from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
-from app.api.schemas import AuthResponse, LoginRequest, RevalidateRequest
+from app.api.schemas import (
+    AdminActorRequest,
+    AdminBanRequest,
+    AdminCreateLicenseRequest,
+    AdminExtendRequest,
+    AuthResponse,
+    LoginRequest,
+    RevalidateRequest,
+)
 from app.config import Settings
 from app.models import AuthActivityLog, License, utcnow
 from app.security import (
@@ -23,13 +31,22 @@ from app.services.licensing import (
     LicensingError,
     associate_discord_profile,
     authenticate_client,
+    ban_user,
     check_and_consume_nonce,
+    create_license,
+    delete_user,
+    extend_user,
+    get_userinfo,
+    pause_user,
     purge_expired_activity_logs,
     record_auth_activity,
     reset_hwid,
     revalidate_session,
+    unban_user,
+    unpause_user,
 )
 from app.services.webhook import AuthEventPayload, WebhookDispatcher
+from app.services.backup import trigger_github_backup_async
 
 
 _ERROR_TO_EVENT_TYPE = {
@@ -259,12 +276,12 @@ def create_auth_router(
         return {"verified": True, "user_id": expected_uid, "discord_username": username}
 
     @router.post("/admin/hwid-reset", dependencies=[Depends(_require_admin)])
-    async def admin_reset_hwid(request: Request, user_id: str = Query(...)):
+    async def admin_reset_hwid(request: Request, user_id: str = Query(...), actor_id: str = Query(default="admin_api")):
         client_ip = _client_ip(request)
         session = session_factory()
         try:
             with session.begin():
-                lic, evt = reset_hwid(session, actor_id="admin_api", user_id=user_id, settings=settings, client_ip=client_ip)
+                lic, evt = reset_hwid(session, actor_id=actor_id, user_id=user_id, settings=settings, client_ip=client_ip)
             dispatcher.dispatch_async(evt)
             return {"reset": True, "user_id": lic.user_id, "event_id": evt.event_id}
         finally:
@@ -309,6 +326,145 @@ def create_auth_router(
             with session.begin():
                 purged = purge_expired_activity_logs(session)
             return {"purged": purged}
+        finally:
+            session.close()
+
+    def _serialize_license(lic: License) -> dict:
+        return {
+            "license_id": lic.license_id,
+            "user_id": lic.user_id,
+            "key_prefix": lic.key_prefix,
+            "status": lic.status,
+            "ban_reason": lic.ban_reason,
+            "is_permanent": lic.is_permanent,
+            "started_at": lic.started_at.isoformat() if lic.started_at else None,
+            "expires_at": lic.expires_at.isoformat() if lic.expires_at else None,
+            "hwid_enabled": lic.hwid_enabled,
+            "hwid_bound": bool(lic.hwid_hash),
+            "discord_username": lic.discord_username,
+            "created_by": lic.created_by,
+            "created_at": lic.created_at.isoformat() if lic.created_at else None,
+        }
+
+    @router.get("/admin/licenses", dependencies=[Depends(_require_admin)])
+    def admin_list_licenses(limit: int = Query(default=100, ge=1, le=500)):
+        session = session_factory()
+        try:
+            rows = session.execute(select(License).order_by(License.id.desc()).limit(limit)).scalars().all()
+            return {"count": len(rows), "licenses": [_serialize_license(r) for r in rows]}
+        finally:
+            session.close()
+
+    @router.post("/admin/licenses", dependencies=[Depends(_require_admin)])
+    def admin_create_license(payload: AdminCreateLicenseRequest):
+        session = session_factory()
+        try:
+            with session.begin():
+                res = create_license(
+                    session=session,
+                    settings=settings,
+                    actor_id=payload.actor_id,
+                    user_id=payload.user_id,
+                    duration_str=payload.duration,
+                    hwid_enabled=payload.hwid_enabled,
+                )
+            trigger_github_backup_async(settings, session_factory)
+            return {
+                "license_id": res.license_id,
+                "user_id": res.user_id,
+                "raw_key": res.raw_key,
+                "is_permanent": res.is_permanent,
+                "expires_at": res.expires_at.isoformat() if res.expires_at else None,
+                "hwid_enabled": res.hwid_enabled,
+            }
+        finally:
+            session.close()
+
+    @router.get("/admin/licenses/{user_id}", dependencies=[Depends(_require_admin)])
+    def admin_get_license(user_id: str):
+        session = session_factory()
+        try:
+            lic = get_userinfo(session, user_id)
+            return _serialize_license(lic)
+        finally:
+            session.close()
+
+    @router.post("/admin/licenses/{user_id}/ban", dependencies=[Depends(_require_admin)])
+    def admin_ban_license(user_id: str, payload: AdminBanRequest):
+        session = session_factory()
+        try:
+            with session.begin():
+                lic = ban_user(session, actor_id=payload.actor_id, user_id=user_id, reason=payload.reason)
+            trigger_github_backup_async(settings, session_factory)
+            return _serialize_license(lic)
+        finally:
+            session.close()
+
+    @router.post("/admin/licenses/{user_id}/unban", dependencies=[Depends(_require_admin)])
+    def admin_unban_license(user_id: str, payload: AdminActorRequest):
+        session = session_factory()
+        try:
+            with session.begin():
+                lic = unban_user(session, actor_id=payload.actor_id, user_id=user_id)
+            trigger_github_backup_async(settings, session_factory)
+            return _serialize_license(lic)
+        finally:
+            session.close()
+
+    @router.post("/admin/licenses/{user_id}/pause", dependencies=[Depends(_require_admin)])
+    def admin_pause_license(user_id: str, payload: AdminActorRequest):
+        session = session_factory()
+        try:
+            with session.begin():
+                lic = pause_user(session, actor_id=payload.actor_id, user_id=user_id)
+            trigger_github_backup_async(settings, session_factory)
+            return _serialize_license(lic)
+        finally:
+            session.close()
+
+    @router.post("/admin/licenses/{user_id}/unpause", dependencies=[Depends(_require_admin)])
+    def admin_unpause_license(user_id: str, payload: AdminActorRequest):
+        session = session_factory()
+        try:
+            with session.begin():
+                lic = unpause_user(session, actor_id=payload.actor_id, user_id=user_id)
+            trigger_github_backup_async(settings, session_factory)
+            return _serialize_license(lic)
+        finally:
+            session.close()
+
+    @router.post("/admin/licenses/{user_id}/extend", dependencies=[Depends(_require_admin)])
+    def admin_extend_license(user_id: str, payload: AdminExtendRequest):
+        session = session_factory()
+        try:
+            with session.begin():
+                lic = extend_user(session, actor_id=payload.actor_id, user_id=user_id, duration_str=payload.duration)
+            trigger_github_backup_async(settings, session_factory)
+            return _serialize_license(lic)
+        finally:
+            session.close()
+
+    @router.post("/admin/licenses/{user_id}/reset-hwid", dependencies=[Depends(_require_admin)])
+    async def admin_reset_license_hwid(request: Request, user_id: str, payload: AdminActorRequest):
+        client_ip = _client_ip(request)
+        session = session_factory()
+        try:
+            with session.begin():
+                lic, evt = reset_hwid(session, actor_id=payload.actor_id, user_id=user_id, settings=settings, client_ip=client_ip)
+            dispatcher.dispatch_async(evt)
+            trigger_github_backup_async(settings, session_factory)
+            return _serialize_license(lic)
+        finally:
+            session.close()
+
+    @router.delete("/admin/licenses/{user_id}", dependencies=[Depends(_require_admin)])
+    def admin_delete_license(user_id: str, actor_id: str = Query(default="web_admin")):
+        session = session_factory()
+        try:
+            with session.begin():
+                deleted_id = delete_user(session, actor_id=actor_id, user_id=user_id)
+            trigger_github_backup_async(settings, session_factory)
+            return {"deleted": True, "license_id": deleted_id, "user_id": user_id}
         finally:
             session.close()
 
