@@ -32,3 +32,13 @@ instance/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Runtime state and license exports
+.local/
+.cache/
+*.db-*
+*.sqlite-*
+*.sqlite3-*
+backup.json
+backups/
+*.tar.gz

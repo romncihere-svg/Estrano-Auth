@@ -158,3 +158,11 @@ python -m pytest
 ## Current scope
 
 This repository contains the Python API, Discord bot, database models, and migrations. It does not include a web dashboard or a client SDK.
+
+## Archive import
+
+This version includes the admin license endpoints under `/api/v1/admin/licenses` for listing, creation, lookup, ban, unban, pause, unpause, extension, device reset and deletion. Login accepts an optional user ID. Revalidation requires the session token and the device identifier when hardware binding applies.
+
+The optional GitHub export includes identifying data and license digests. Leave the token and repository unset to disable it. Use only a private destination. Check existing deployment variables before starting this version. A snapshot covers licenses only. It does not replace a consistent database backup.
+
+`python restore_backup.py backup.json` imports missing users and skips existing ones. Check that the file exists first because a missing path selects the remote source. Test recovery on a disposable database. Check the current schema before applying this branch to a database already at revision 0001, since the prior revision may already contain monitoring fields.

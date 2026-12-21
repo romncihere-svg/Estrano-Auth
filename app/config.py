@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import List
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -50,6 +51,12 @@ class Settings(BaseSettings):
     WEBHOOK_MAX_RETRIES: int = 3
     WEBHOOK_TIMEOUT_SECONDS: float = 5.0
     ACTIVITY_LOG_RETENTION_DAYS: int = 30
+
+    # GitHub Database Backup
+    GITHUB_BACKUP_TOKEN: str = ""
+    GITHUB_BACKUP_REPO: str = ""
+    GITHUB_BACKUP_BRANCH: str = "main"
+    GITHUB_BACKUP_PATH: str = "backup.json"
 
     @field_validator("SESSION_TTL_SECONDS", "REPLAY_WINDOW_SECONDS", "RATE_LIMIT_REQUESTS", "RATE_LIMIT_WINDOW_SECONDS", "ACTIVITY_LOG_RETENTION_DAYS")
     @classmethod

@@ -17,7 +17,7 @@ def create_app(settings: Settings | None = None, session_factory=None, webhook_d
     factory = session_factory or SessionLocal
     init_db()
 
-    app = FastAPI(title="Estrano Auth API", version="1.0.0", docs_url="/docs", redoc_url=None)
+    app = FastAPI(title="LicensingSystem Auth API", version="1.0.0", docs_url="/docs", redoc_url=None)
     limiter = SlidingWindowRateLimiter(cfg.RATE_LIMIT_REQUESTS, cfg.RATE_LIMIT_WINDOW_SECONDS)
     dispatcher = webhook_dispatcher or WebhookDispatcher(cfg, factory)
     app.state.webhook_dispatcher = dispatcher

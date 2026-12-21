@@ -21,6 +21,7 @@ from app.services.licensing import (
     unban_user,
     unpause_user,
 )
+from app.services.backup import trigger_github_backup_async
 
 logger = logging.getLogger("licensing.bot")
 
@@ -96,6 +97,7 @@ def build_bot(settings: Settings | None = None) -> LicensingAdminBot:
                 duration_str=duration,
                 hwid_enabled=hwid,
             )
+        trigger_github_backup_async(cfg)
 
         embed = discord.Embed(title="License Created", color=discord.Color.green())
         embed.add_field(name="User ID", value=f"`{res.user_id}`", inline=True)
@@ -112,6 +114,7 @@ def build_bot(settings: Settings | None = None) -> LicensingAdminBot:
         target_id = user.strip().strip("<@!>")
         with db_transaction() as session:
             lic = ban_user(session, actor_id=str(interaction.user.id), user_id=target_id, reason=reason)
+        trigger_github_backup_async(cfg)
         await interaction.response.send_message(
             f"User `{lic.user_id}` has been **banned**. Reason: `{lic.ban_reason}`", ephemeral=True
         )
@@ -123,6 +126,7 @@ def build_bot(settings: Settings | None = None) -> LicensingAdminBot:
         target_id = user.strip().strip("<@!>")
         with db_transaction() as session:
             lic = unban_user(session, actor_id=str(interaction.user.id), user_id=target_id)
+        trigger_github_backup_async(cfg)
         await interaction.response.send_message(
             f"User `{lic.user_id}` has been **unbanned** (status: `{lic.status}`).", ephemeral=True
         )
@@ -134,6 +138,7 @@ def build_bot(settings: Settings | None = None) -> LicensingAdminBot:
         target_id = user.strip().strip("<@!>")
         with db_transaction() as session:
             lic = pause_user(session, actor_id=str(interaction.user.id), user_id=target_id)
+        trigger_github_backup_async(cfg)
         await interaction.response.send_message(
             f"Subscription for `{lic.user_id}` is now **paused**.", ephemeral=True
         )
@@ -145,6 +150,7 @@ def build_bot(settings: Settings | None = None) -> LicensingAdminBot:
         target_id = user.strip().strip("<@!>")
         with db_transaction() as session:
             lic = unpause_user(session, actor_id=str(interaction.user.id), user_id=target_id)
+        trigger_github_backup_async(cfg)
         await interaction.response.send_message(
             f"Subscription for `{lic.user_id}` is **active** again. Expires: {_fmt_dt(lic.expires_at)}",
             ephemeral=True,
@@ -157,6 +163,7 @@ def build_bot(settings: Settings | None = None) -> LicensingAdminBot:
         target_id = user.strip().strip("<@!>")
         with db_transaction() as session:
             lic = extend_user(session, actor_id=str(interaction.user.id), user_id=target_id, duration_str=duration)
+        trigger_github_backup_async(cfg)
         await interaction.response.send_message(
             f"Extended `{lic.user_id}`. New expiration: {_fmt_dt(lic.expires_at)}", ephemeral=True
         )
@@ -168,6 +175,7 @@ def build_bot(settings: Settings | None = None) -> LicensingAdminBot:
         target_id = user.strip().strip("<@!>")
         with db_transaction() as session:
             lic, _evt = reset_hwid(session, actor_id=str(interaction.user.id), user_id=target_id, settings=cfg)
+        trigger_github_backup_async(cfg)
         await interaction.response.send_message(
             f"HWID binding cleared for `{lic.user_id}`. Active sessions revoked.", ephemeral=True
         )
@@ -198,6 +206,7 @@ def build_bot(settings: Settings | None = None) -> LicensingAdminBot:
         target_id = user.strip().strip("<@!>")
         with db_transaction() as session:
             deleted_id = delete_user(session, actor_id=str(interaction.user.id), user_id=target_id)
+        trigger_github_backup_async(cfg)
         await interaction.response.send_message(
             f"Deleted license `{deleted_id}` for user `{target_id}`.", ephemeral=True
         )
